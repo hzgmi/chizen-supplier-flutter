@@ -81,6 +81,19 @@ class _ProductEditorScreenState extends State<ProductEditorScreen> {
     return n.round().toString();
   }
 
+  /// يقبل الفاصلة العربية/اللاتينية كفاصلة عشرية أيضاً (مثال: 12,5).
+  static double? _parseNum(String raw) {
+    var s = raw.trim().replaceAll(' ', '').replaceAll('٬', '').replaceAll('،', ',');
+    if (s.isEmpty) return null;
+    if (s.contains(',') && s.contains('.')) {
+      // عند وجود النقطتين معاً: الفاصلة فاصلة آلاف والنقطة عشرية.
+      s = s.replaceAll(',', '');
+    } else {
+      s = s.replaceAll(',', '.');
+    }
+    return double.tryParse(s);
+  }
+
   void _initSizes(Map<String, dynamic> d) {
     final seen = <String>{};
     void add(dynamic raw) {
@@ -304,7 +317,7 @@ class _ProductEditorScreenState extends State<ProductEditorScreen> {
     FocusScope.of(context).unfocus();
     setState(() => _error = null);
 
-    final price = double.tryParse(_price.text.trim());
+    final price = _parseNum(_price.text);
     if (price == null || price < 0) {
       setState(() => _error = 'أدخل سعراً صحيحاً غير سالب.');
       return;
@@ -313,7 +326,7 @@ class _ProductEditorScreenState extends State<ProductEditorScreen> {
     double? oldPrice;
     final oldRaw = _oldPrice.text.trim();
     if (oldRaw.isNotEmpty) {
-      oldPrice = double.tryParse(oldRaw);
+      oldPrice = _parseNum(oldRaw);
       if (oldPrice == null || oldPrice < 0) {
         setState(() => _error = 'السعر قبل الخصم غير صالح.');
         return;
@@ -324,7 +337,7 @@ class _ProductEditorScreenState extends State<ProductEditorScreen> {
     double? cost;
     final costRaw = _cost.text.trim();
     if (costRaw.isNotEmpty) {
-      cost = double.tryParse(costRaw);
+      cost = _parseNum(costRaw);
       if (cost == null || cost < 0) {
         setState(() => _error = 'الكلفة غير صالحة.');
         return;
@@ -430,13 +443,13 @@ class _ProductEditorScreenState extends State<ProductEditorScreen> {
 
   Map<String, dynamic> _previewData() {
     final data = Map<String, dynamic>.from(_product);
-    final price = double.tryParse(_price.text.trim()) ?? asDouble(_product['price']);
-    final cost = double.tryParse(_cost.text.trim());
+    final price = _parseNum(_price.text) ?? asDouble(_product['price']);
+    final cost = _parseNum(_cost.text);
     data['price'] = price;
     data['cost'] = cost;
     data['threshold'] = _thresholdValue;
     data['stock'] = _computedTotal;
-    final oldP = double.tryParse(_oldPrice.text.trim());
+    final oldP = _parseNum(_oldPrice.text);
     if (oldP != null && oldP > 0) data['oldPrice'] = oldP;
     if (_mode == 'sizes') {
       data['sizeStock'] = {
@@ -484,8 +497,8 @@ class _ProductEditorScreenState extends State<ProductEditorScreen> {
     final threshold = _thresholdValue;
     final lowItems = _lowItemsForPreview();
     final isLow = _mode == 'total' ? total <= threshold : lowItems.isNotEmpty;
-    final priceVal = double.tryParse(_price.text.trim()) ?? 0;
-    final costVal = double.tryParse(_cost.text.trim());
+    final priceVal = _parseNum(_price.text) ?? 0;
+    final costVal = _parseNum(_cost.text);
     final rate = _rate;
     final priceYer = priceVal * rate;
     final costYer = costVal == null ? null : costVal * rate;

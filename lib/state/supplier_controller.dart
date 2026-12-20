@@ -135,7 +135,7 @@ class SupplierController extends ChangeNotifier {
     try {
       final res = await api.call('bootstrap');
       if (seq != _sessionSeq) return;
-      _applyBootstrap(res);
+      _applyBootstrap(res, seq);
     } on SupplierApiException catch (e) {
       if (seq != _sessionSeq) return;
       status = SupplierStatus.error;
@@ -149,7 +149,7 @@ class SupplierController extends ChangeNotifier {
     }
   }
 
-  void _applyBootstrap(Map<String, dynamic> res) {
+  void _applyBootstrap(Map<String, dynamic> res, int seq) {
     linked = res['linked'] == true;
     role = (res['role'] ?? '').toString();
     isAdmin = res['isAdmin'] == true;
@@ -176,14 +176,17 @@ class SupplierController extends ChangeNotifier {
       accessRequested = false;
       _startNotifications();
       if (!gotRates) _fetchRates();
+      status = SupplierStatus.ready;
+      notifyListeners();
       refreshProducts().then((err) {
-        if (err != null && status != SupplierStatus.ready) {
+        if (seq != _sessionSeq) return;
+        if (err != null) {
           status = SupplierStatus.error;
           dataError = err;
           notifyListeners();
         }
       });
-      status = SupplierStatus.ready;
+      return;
     } else if (isAdmin) {
       status = SupplierStatus.ready;
     } else {
@@ -194,10 +197,12 @@ class SupplierController extends ChangeNotifier {
 
   Future<String?> refreshProducts() async {
     if (refreshing) return null;
+    final seq = _sessionSeq;
     refreshing = true;
     notifyListeners();
     try {
       final res = await api.call('list_products');
+      if (seq != _sessionSeq) return null;
       final raw = res['products'];
       final list = raw is List
           ? raw
@@ -218,10 +223,12 @@ class SupplierController extends ChangeNotifier {
       notifyListeners();
       return null;
     } on SupplierApiException catch (e) {
+      if (seq != _sessionSeq) return null;
       refreshing = false;
       notifyListeners();
       return e.message;
     } catch (_) {
+      if (seq != _sessionSeq) return null;
       refreshing = false;
       notifyListeners();
       return 'تعذر تحديث المنتجات. حاول مرة أخرى.';
@@ -526,6 +533,7 @@ class SupplierController extends ChangeNotifier {
     _notifInitialized = false;
     _seenNotificationIds.clear();
     liveAlert.value = null;
+    refreshing = false;
   }
 
   void _clearUser() {
