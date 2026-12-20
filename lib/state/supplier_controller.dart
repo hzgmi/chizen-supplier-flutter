@@ -13,9 +13,14 @@ enum SupplierStatus { boot, signedOut, loading, ready, unlinked, error }
 
 /// حالة التطبيق: المصادقة، هوية المورد، المنتجات، المعدلات، والإشعارات الفورية.
 class SupplierController extends ChangeNotifier {
-  SupplierController({SupplierApi? api}) : api = api ?? SupplierApi();
+  SupplierController({SupplierApi? api}) : _injectedApi = api;
 
-  final SupplierApi api;
+  final SupplierApi? _injectedApi;
+  SupplierApi? _api;
+
+  /// يُنشأ عميل Firebase بعد نجاح `FirebaseBootstrap.init()` فقط؛ لأن الوصول
+  /// إلى FirebaseAuth/Firestore قبل التهيئة يرمي استثناءً يمنع أول إطار (شاشة بيضاء).
+  SupplierApi get api => _api ??= (_injectedApi ?? SupplierApi());
 
   SupplierStatus status = SupplierStatus.boot;
   String? dataError;
@@ -116,6 +121,7 @@ class SupplierController extends ChangeNotifier {
       notifyListeners();
       return;
     }
+    _api ??= _injectedApi ?? SupplierApi();
     _authSub?.cancel();
     _authSub = api.auth.authStateChanges().listen(_onAuthChanged);
   }
@@ -463,6 +469,13 @@ class SupplierController extends ChangeNotifier {
   }
 
   Future<void> retry() async {
+    if (!FirebaseBootstrap.ready || _api == null) {
+      status = SupplierStatus.boot;
+      dataError = null;
+      notifyListeners();
+      await start();
+      return;
+    }
     final u = api.auth.currentUser;
     if (u == null) {
       status = SupplierStatus.signedOut;
