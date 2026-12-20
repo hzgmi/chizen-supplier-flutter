@@ -90,9 +90,9 @@ class _UnlinkedScreenState extends State<UnlinkedScreen> {
                     ),
                     const SizedBox(height: 6),
                     Text(
-                      c.email.isEmpty
+                      c.phone.isEmpty && c.email.isEmpty
                           ? 'أرسل طلب ربط ليتمكن مدير النظام من ربط حسابك بالمورد المناسب.'
-                          : 'الحساب: ${c.email}\nأرسل طلب ربط ليتمكن مدير النظام من ربط حسابك بالمورد المناسب.',
+                          : 'الحساب: ${c.loginIdentityLabel}\nأرسل طلب ربط ليتمكن مدير النظام من ربط حسابك بالمورد المناسب.',
                       textAlign: TextAlign.center,
                       style: const TextStyle(
                         fontFamily: 'Tajawal',

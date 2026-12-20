@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../app/theme.dart';
 import '../../core/format.dart';
+import '../../data/login_identity.dart';
 import '../../data/models.dart';
 import '../../data/supplier_api.dart';
 import '../../state/supplier_controller.dart';
@@ -26,7 +27,7 @@ class _AdminConsoleScreenState extends State<AdminConsoleScreen> {
   String? _error;
   Map<String, dynamic>? _data;
 
-  final TextEditingController _newEmail = TextEditingController();
+  final TextEditingController _newPhone = TextEditingController();
   final TextEditingController _newPassword = TextEditingController();
   String? _newSupplierId;
   bool _obscure = true;
@@ -39,7 +40,7 @@ class _AdminConsoleScreenState extends State<AdminConsoleScreen> {
 
   @override
   void dispose() {
-    _newEmail.dispose();
+    _newPhone.dispose();
     _newPassword.dispose();
     super.dispose();
   }
@@ -90,6 +91,21 @@ class _AdminConsoleScreenState extends State<AdminConsoleScreen> {
       if (asString(s['id']) == id) return asString(s['name']);
     }
     return '—';
+  }
+
+  String _supplierPhone(String id) {
+    for (final s in _suppliers) {
+      if (asString(s['id']) == id) return asString(s['phone']).trim();
+    }
+    return '';
+  }
+
+  String _accountIdentity(Map<String, dynamic> m) {
+    final phone = asString(m['phone']).trim();
+    final email = asString(m['email']).trim();
+    if (email.isNotEmpty && !isSyntheticSupplierEmail(email)) return email;
+    if (phone.isNotEmpty) return '📱 $phone';
+    return 'مستخدم';
   }
 
   Future<void> _run(Future<String?> Function() action, String successMessage) async {
@@ -186,14 +202,14 @@ class _AdminConsoleScreenState extends State<AdminConsoleScreen> {
   Future<void> _createAccount() async {
     FocusScope.of(context).unfocus();
     final sid = _newSupplierId ?? '';
-    final email = _newEmail.text.trim();
+    final phone = _newPhone.text.trim();
     final pass = _newPassword.text;
     if (sid.isEmpty) {
       showChzSnack(context, 'اختر المورد أولاً.', error: true);
       return;
     }
-    if (email.isEmpty || !email.contains('@')) {
-      showChzSnack(context, 'أدخل بريداً إلكترونياً صحيحاً.', error: true);
+    if (normalizeSupplierPhone(phone).length < 6) {
+      showChzSnack(context, 'أدخل رقم جوال صحيحاً للمورد (6 أرقام على الأقل).', error: true);
       return;
     }
     if (pass.length < 6) {
@@ -202,11 +218,11 @@ class _AdminConsoleScreenState extends State<AdminConsoleScreen> {
     }
     final c = SupplierScope.read(context);
     await _run(
-      () => c.adminCreateAccount(supplierId: sid, email: email, password: pass),
-      '✅ تم إنشاء حساب المورد وربطه بنجاح.',
+      () => c.adminCreateAccount(supplierId: sid, phone: phone, password: pass),
+      '✅ تم حفظ دخول المورد: رقم الجوال $phone وكلمة المرور.',
     );
     if (!mounted) return;
-    _newEmail.clear();
+    _newPhone.clear();
     _newPassword.clear();
     setState(() {
       _newSupplierId = null;
@@ -230,7 +246,7 @@ class _AdminConsoleScreenState extends State<AdminConsoleScreen> {
     final ok = await showConfirmDialog(
       context,
       title: 'رفض طلب الربط',
-      message: 'سيتم رفض طلب الربط الخاص بالبريد ${asString(req['email'])}.',
+      message: 'سيتم رفض طلب الربط الخاص بـ ${_accountIdentity(req)}.',
       confirmLabel: 'رفض الطلب',
       danger: true,
     );
@@ -243,10 +259,12 @@ class _AdminConsoleScreenState extends State<AdminConsoleScreen> {
   }
 
   Future<void> _resetPassword(Map<String, dynamic> acct) async {
+    final phone = asString(acct['phone']).trim();
+    final ident = phone.isNotEmpty ? phone : asString(acct['email']).trim();
     final pass = await showDialog<String>(
       context: context,
       barrierColor: Colors.black.withValues(alpha: 0.74),
-      builder: (_) => _PasswordDialog(email: asString(acct['email'])),
+      builder: (_) => _PasswordDialog(identity: ident),
     );
     if (pass == null || pass.length < 6 || !mounted) {
       if (pass != null && pass.isNotEmpty && pass.length < 6 && mounted) {
@@ -265,7 +283,7 @@ class _AdminConsoleScreenState extends State<AdminConsoleScreen> {
     final ok = await showConfirmDialog(
       context,
       title: 'إلغاء ربط الحساب',
-      message: 'سيتم فصل الحساب ${asString(acct['email'])} عن المورد ${asString(acct['supplierName'])} ولن يستطيع الدخول لبيانات المورد بعد الآن.',
+      message: 'سيتم فصل الحساب ${_accountIdentity(acct)} عن المورد ${asString(acct['supplierName'])} ولن يستطيع الدخول لبيانات المورد بعد الآن.',
       confirmLabel: 'إلغاء الربط',
       danger: true,
     );
@@ -408,7 +426,13 @@ class _AdminConsoleScreenState extends State<AdminConsoleScreen> {
                         : () async {
                             final picked = await _pickSupplier(initialId: _newSupplierId);
                             if (picked != null && mounted) {
-                              setState(() => _newSupplierId = picked);
+                              setState(() {
+                                _newSupplierId = picked;
+                                final supPhone = _supplierPhone(picked);
+                                if (supPhone.isNotEmpty && _newPhone.text.trim().isEmpty) {
+                                  _newPhone.text = supPhone;
+                                }
+                              });
                             }
                           },
                     child: InputDecorator(
@@ -439,18 +463,18 @@ class _AdminConsoleScreenState extends State<AdminConsoleScreen> {
                     maxColumns: 2,
                     children: [
                       TextField(
-                        controller: _newEmail,
+                        controller: _newPhone,
                         enabled: !_busy,
-                        keyboardType: TextInputType.emailAddress,
+                        keyboardType: TextInputType.phone,
                         textDirection: TextDirection.ltr,
                         autocorrect: false,
                         style: chzInputStyle,
                         decoration: chzInput(
-                          label: 'البريد الإلكتروني *',
-                          hint: 'supplier@example.com',
+                          label: 'رقم الجوال للدخول *',
+                          hint: '7xxxxxxxx',
                           prefixIcon: const Padding(
                             padding: EdgeInsetsDirectional.only(start: 12, end: 6),
-                            child: Icon(Icons.alternate_email_rounded,
+                            child: Icon(Icons.phone_iphone_rounded,
                                 color: ChzColors.violet, size: 19),
                           ),
                         ),
@@ -494,7 +518,7 @@ class _AdminConsoleScreenState extends State<AdminConsoleScreen> {
                   ),
                   const SizedBox(height: 8),
                   const Text(
-                    'سيُنشأ الحساب في Firebase Auth ويُربط بالمورد المحدد تلقائياً. سلّم البريد وكلمة المرور للمورد ليدخل من تطبيق CHIZEN Supplier.',
+                    'سيدخل المورد إلى تطبيق CHIZEN Supplier برقم جواله وكلمة المرور هذه. إن كان للمورد حساب سابق فسيتم تحديث كلمة مروره بدل إنشاء حساب مكرر.',
                     style: TextStyle(
                       fontFamily: 'Tajawal',
                       fontSize: 11,
@@ -557,7 +581,7 @@ class _AdminConsoleScreenState extends State<AdminConsoleScreen> {
               final ok = await showConfirmDialog(
                 context,
                 title: 'تسجيل الخروج',
-                message: 'هل تريد تسجيل الخروج من حساب ${c.email}؟',
+                message: 'هل تريد تسجيل الخروج من حساب ${c.loginIdentityLabel}؟',
                 confirmLabel: 'تسجيل الخروج',
                 danger: true,
               );
@@ -585,7 +609,6 @@ class _AdminConsoleScreenState extends State<AdminConsoleScreen> {
   }
 
   Widget _requestCard(Map<String, dynamic> req) {
-    final email = asString(req['email']).trim();
     final supplierName = asString(req['supplierName']).trim();
     final phone = asString(req['phone']).trim();
     final note = asString(req['note']).trim();
@@ -602,7 +625,7 @@ class _AdminConsoleScreenState extends State<AdminConsoleScreen> {
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               Text(
-                email.isEmpty ? 'مستخدم بدون بريد' : email,
+                _accountIdentity(req),
                 textDirection: TextDirection.ltr,
                 style: const TextStyle(
                   fontFamily: 'Tajawal',
@@ -667,6 +690,7 @@ class _AdminConsoleScreenState extends State<AdminConsoleScreen> {
 
   Widget _accountCard(Map<String, dynamic> acct) {
     final email = asString(acct['email']).trim();
+    final phone = asString(acct['phone']).trim();
     final supplierName = asString(acct['supplierName']).trim();
     final uid = asString(acct['uid']).trim();
     final active = acct['active'] != false;
@@ -698,16 +722,41 @@ class _AdminConsoleScreenState extends State<AdminConsoleScreen> {
             ],
           ),
           const SizedBox(height: 5),
-          Text(
-            email.isEmpty ? '—' : email,
-            textDirection: TextDirection.ltr,
-            style: const TextStyle(
-              fontFamily: 'Tajawal',
-              fontSize: 12,
-              fontWeight: FontWeight.w700,
-              color: ChzColors.violetSoft,
+          if (phone.isNotEmpty)
+            Text(
+              '📱 $phone',
+              textDirection: TextDirection.ltr,
+              style: const TextStyle(
+                fontFamily: 'Tajawal',
+                fontSize: 12.5,
+                fontWeight: FontWeight.w800,
+                color: Colors.white,
+              ),
             ),
-          ),
+          if (email.isNotEmpty && !isSyntheticSupplierEmail(email))
+            Padding(
+              padding: EdgeInsets.only(top: phone.isNotEmpty ? 3 : 0),
+              child: Text(
+                email,
+                textDirection: TextDirection.ltr,
+                style: const TextStyle(
+                  fontFamily: 'Tajawal',
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  color: ChzColors.violetSoft,
+                ),
+              ),
+            ),
+          if (phone.isEmpty && (email.isEmpty || isSyntheticSupplierEmail(email)))
+            const Text(
+              '—',
+              style: TextStyle(
+                fontFamily: 'Tajawal',
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+                color: ChzColors.violetSoft,
+              ),
+            ),
           const SizedBox(height: 6),
           Wrap(
             spacing: 8,
@@ -747,9 +796,9 @@ class _AdminConsoleScreenState extends State<AdminConsoleScreen> {
 }
 
 class _PasswordDialog extends StatefulWidget {
-  const _PasswordDialog({required this.email});
+  const _PasswordDialog({required this.identity});
 
-  final String email;
+  final String identity;
 
   @override
   State<_PasswordDialog> createState() => _PasswordDialogState();
@@ -795,7 +844,7 @@ class _PasswordDialogState extends State<_PasswordDialog> {
               ),
               const SizedBox(height: 6),
               Text(
-                widget.email,
+                widget.identity,
                 textDirection: TextDirection.ltr,
                 style: const TextStyle(
                   fontFamily: 'Tajawal',

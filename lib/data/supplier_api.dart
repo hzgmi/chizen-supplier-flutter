@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
+import 'login_identity.dart';
+
 /// خطأ صادر من خادم الموردين (Supplier API) مع رمز ورسالة عربية جاهزة للعرض.
 class SupplierApiException implements Exception {
   SupplierApiException(this.code, this.message);
@@ -150,9 +152,10 @@ class SupplierApi {
     }
   }
 
-  Future<UserCredential> signIn(String email, String password) {
+  /// تسجيل الدخول برقم الجوال (يُحوَّل لبريد داخلي) أو بالبريد الإلكتروني.
+  Future<UserCredential> signIn(String identity, String password) {
     return _auth.signInWithEmailAndPassword(
-      email: email.trim(),
+      email: supplierLoginEmail(identity),
       password: password,
     );
   }

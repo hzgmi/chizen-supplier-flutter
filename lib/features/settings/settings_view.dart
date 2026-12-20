@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../app/theme.dart';
 import '../../core/build_info.dart';
 import '../../core/format.dart';
+import '../../data/login_identity.dart';
 import '../../data/models.dart';
 import '../../state/supplier_controller.dart';
 import '../../widgets/common.dart';
@@ -51,8 +52,20 @@ class SettingsView extends StatelessWidget {
                   const SizedBox(height: 12),
                   _InfoRow(label: 'اسم المورد', value: c.supplierName),
                   _InfoRow(label: 'معرّف المورد', value: c.supplierId.isEmpty ? '—' : c.supplierId),
-                  _InfoRow(label: 'رقم الجوال', value: asString(supplier['phone']).trim().isEmpty ? '—' : asString(supplier['phone']).trim()),
-                  _InfoRow(label: 'البريد الإلكتروني', value: c.email.isEmpty ? '—' : c.email, ltr: true),
+                  _InfoRow(
+                    label: 'رقم الجوال (للدخول)',
+                    value: (c.phone.isNotEmpty
+                            ? c.phone
+                            : asString(supplier['phone']).trim())
+                        .isEmpty
+                        ? '—'
+                        : (c.phone.isNotEmpty
+                            ? c.phone
+                            : asString(supplier['phone']).trim()),
+                    ltr: true,
+                  ),
+                  if (c.email.isNotEmpty && !isSyntheticSupplierEmail(c.email))
+                    _InfoRow(label: 'البريد الإلكتروني', value: c.email, ltr: true),
                   if (categories.isNotEmpty)
                     _InfoRow(label: 'الأنشطة', value: categories.join('، ')),
                   _InfoRow(label: 'الدور', value: c.role == 'supplier' ? 'مورد' : (c.isAdmin ? 'مدير النظام' : c.role)),
@@ -145,7 +158,7 @@ class SettingsView extends StatelessWidget {
                   final ok = await showConfirmDialog(
                     context,
                     title: 'تسجيل الخروج',
-                    message: 'هل تريد تسجيل الخروج من حساب ${c.email.isEmpty ? 'المورد' : c.email}؟',
+                    message: 'هل تريد تسجيل الخروج من حساب ${c.loginIdentityLabel}؟',
                     confirmLabel: 'تسجيل الخروج',
                     danger: true,
                   );

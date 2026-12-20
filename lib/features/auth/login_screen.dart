@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../app/theme.dart';
 import '../../core/build_info.dart';
+import '../../data/login_identity.dart';
 import '../../state/supplier_controller.dart';
 import '../../widgets/common.dart';
 
@@ -32,8 +33,17 @@ class _LoginScreenState extends State<LoginScreen> {
     final email = _email.text.trim();
     final pass = _password.text;
     setState(() => _localError = null);
-    if (email.isEmpty || !email.contains('@')) {
-      setState(() => _localError = 'أدخل بريداً إلكترونياً صحيحاً.');
+    if (email.isEmpty) {
+      setState(() => _localError = 'أدخل رقم الجوال أو البريد الإلكتروني.');
+      return;
+    }
+    if (isSupplierEmailIdentity(email)) {
+      if (!RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$').hasMatch(email)) {
+        setState(() => _localError = 'أدخل بريداً إلكترونياً صحيحاً.');
+        return;
+      }
+    } else if (normalizeSupplierPhone(email).length < 6) {
+      setState(() => _localError = 'أدخل رقم جوال صحيحاً.');
       return;
     }
     if (pass.isEmpty) {
@@ -47,8 +57,15 @@ class _LoginScreenState extends State<LoginScreen> {
     FocusScope.of(context).unfocus();
     final c = SupplierScope.read(context);
     final email = _email.text.trim();
-    if (email.isEmpty || !email.contains('@')) {
-      showChzSnack(context, 'أدخل البريد الإلكتروني أولاً لإرسال رابط الاستعادة.', error: true);
+    if (!isSupplierEmailIdentity(email)) {
+      showChzSnack(
+        context,
+        'الدخول برقم الجوال — لتغيير كلمة المرور تواصل مع الإدارة العامة لإعادة تعيينها.',
+      );
+      return;
+    }
+    if (!RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$').hasMatch(email)) {
+      showChzSnack(context, 'أدخل بريداً إلكترونياً صحيحاً لإرسال رابط الاستعادة.', error: true);
       return;
     }
     setState(() => _sendingReset = true);
@@ -129,7 +146,7 @@ class _LoginScreenState extends State<LoginScreen> {
                           ),
                           const SizedBox(height: 4),
                           const Text(
-                            'استخدم البريد وكلمة المرور الصادرين من إدارة CHIZEN.',
+                            'استخدم رقم جوالك وكلمة المرور الصادرين من الإدارة العامة.',
                             style: TextStyle(
                               fontFamily: 'Tajawal',
                               fontSize: 12,
@@ -142,17 +159,17 @@ class _LoginScreenState extends State<LoginScreen> {
                           TextField(
                             controller: _email,
                             enabled: !busy,
-                            keyboardType: TextInputType.emailAddress,
+                            keyboardType: TextInputType.phone,
                             textDirection: TextDirection.ltr,
                             textInputAction: TextInputAction.next,
                             style: chzInputStyle,
                             autocorrect: false,
                             decoration: chzInput(
-                              hint: 'supplier@example.com',
-                              label: 'البريد الإلكتروني',
+                              hint: '7xxxxxxxx',
+                              label: 'رقم الجوال',
                               prefixIcon: const Padding(
                                 padding: EdgeInsetsDirectional.only(start: 12, end: 6),
-                                child: Icon(Icons.alternate_email_rounded,
+                                child: Icon(Icons.phone_iphone_rounded,
                                     color: ChzColors.violet, size: 19),
                               ),
                             ),
@@ -215,7 +232,7 @@ class _LoginScreenState extends State<LoginScreen> {
                     ),
                     const SizedBox(height: 16),
                     const Text(
-                      'الحسابات تُنشأ وتُربط بالمورد من لوحة إدارة CHIZEN.\nإذا لم يكن لديك حساب تواصل مع الإدارة.',
+                      'الحسابات تُنشأ وتُربط بالمورد من الإدارة العامة مع رقم الجوال وكلمة المرور.\nإذا لم يكن لديك حساب تواصل مع الإدارة.',
                       textAlign: TextAlign.center,
                       style: TextStyle(
                         fontFamily: 'Tajawal',

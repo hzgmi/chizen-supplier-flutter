@@ -2,6 +2,7 @@ import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 
+import '../data/login_identity.dart';
 import '../features/admin/admin_console_screen.dart';
 import '../features/auth/login_screen.dart';
 import '../features/auth/unlinked_screen.dart';
@@ -76,9 +77,12 @@ class _RootGate extends StatelessWidget {
     switch (c.status) {
       case SupplierStatus.boot:
       case SupplierStatus.loading:
+        final ident = c.phone.isNotEmpty
+            ? c.phone
+            : (isSyntheticSupplierEmail(c.email) ? '' : c.email);
         return BootScreen(
-          message: c.status == SupplierStatus.loading && c.email.isNotEmpty
-              ? 'جارٍ تجهيز حساب ${c.email}...'
+          message: c.status == SupplierStatus.loading && ident.isNotEmpty
+              ? 'جارٍ تجهيز حساب $ident...'
               : 'جارٍ تجهيز تطبيق الموردين...',
         );
       case SupplierStatus.signedOut:

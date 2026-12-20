@@ -25,6 +25,8 @@ class SupplierController extends ChangeNotifier {
   User? user;
   String uid = '';
   String email = '';
+  /// رقم الجوال المستخدم لتسجيل الدخول (من حساب المورد في الخادم).
+  String phone = '';
   String role = '';
   bool isAdmin = false;
   bool linked = false;
@@ -55,6 +57,13 @@ class SupplierController extends ChangeNotifier {
           : (supplier!['name'] ?? '').toString().trim();
 
   String get supplierId => (supplier?['id'] ?? '').toString().trim();
+
+  /// الهوية المعروضة للحساب: رقم الجوال إن وُجد، وإلا البريد الحقيقي (نخفي البريد الداخلي).
+  String get loginIdentityLabel {
+    if (phone.isNotEmpty) return phone;
+    if (email.isEmpty) return 'المورد';
+    return email;
+  }
 
   int get unreadNotifications => notifications
       .where((n) => (n['type'] ?? '') != 'supplier_rpc' && n['read'] != true)
@@ -153,6 +162,7 @@ class SupplierController extends ChangeNotifier {
     linked = res['linked'] == true;
     role = (res['role'] ?? '').toString();
     isAdmin = res['isAdmin'] == true;
+    phone = (res['phone'] ?? '').toString().trim();
     final sup = res['supplier'];
     supplier = sup is Map ? Map<String, dynamic>.from(sup) : null;
     final opts = res['supplierOptions'];
@@ -388,13 +398,15 @@ class SupplierController extends ChangeNotifier {
 
   Future<String?> adminCreateAccount({
     required String supplierId,
-    required String email,
     required String password,
+    String phone = '',
+    String email = '',
   }) async {
     try {
-      await api.call('admin_create_account', <String, dynamic>{
+      final res = await api.call('admin_create_account', <String, dynamic>{
         'supplierId': supplierId,
-        'email': email,
+        'phone': phone.trim(),
+        'email': email.trim(),
         'password': password,
       });
       return null;
@@ -540,6 +552,7 @@ class SupplierController extends ChangeNotifier {
     user = null;
     uid = '';
     email = '';
+    phone = '';
     role = '';
     isAdmin = false;
     linked = false;

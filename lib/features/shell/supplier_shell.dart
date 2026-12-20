@@ -262,7 +262,7 @@ class _SupplierShellState extends State<SupplierShell> {
                             ),
                             const SizedBox(height: 2),
                             Text(
-                              c.email,
+                              c.loginIdentityLabel,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               textDirection: TextDirection.ltr,
