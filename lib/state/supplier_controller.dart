@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
 
 import '../data/firebase_bootstrap.dart';
 import '../data/models.dart';
@@ -245,7 +246,7 @@ class SupplierController extends ChangeNotifier {
     // الاستعلام بقيد userId مطلوب ليسمح به قواعد Firestore للمستخدم نفسه.
     _notifSub = api.db
         .collection('notifications')
-        .where('userId', '==', uid)
+        .where('userId', isEqualTo: uid)
         .limit(200)
         .snapshots()
         .listen(

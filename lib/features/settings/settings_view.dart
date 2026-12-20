@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../app/theme.dart';
 import '../../core/build_info.dart';
 import '../../core/format.dart';
+import '../../data/models.dart';
 import '../../state/supplier_controller.dart';
 import '../../widgets/common.dart';
 

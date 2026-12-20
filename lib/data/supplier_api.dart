@@ -49,7 +49,7 @@ class SupplierApi {
 
     final String token;
     try {
-      token = await user.getIdToken();
+      token = (await user.getIdToken()) ?? '';
     } catch (_) {
       throw SupplierApiException(
         'unauthenticated',
