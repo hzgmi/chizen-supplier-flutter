@@ -1,0 +1,153 @@
+name: Build Android APK
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  build:
+    name: Flutter release build (Supplier)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.29.3'
+          channel: stable
+          cache: true
+
+      - name: Flutter version
+        run: flutter --version
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Restore signing key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          PUBLIC_REPO_TOKEN: ${{ secrets.PUBLIC_REPO_TOKEN }}
+        run: |
+          set -e
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > android/app/upload-keystore.jks
+            printf 'storePassword=%s\nkeyPassword=%s\nkeyAlias=%s\nstoreFile=upload-keystore.jks\n' \
+              "$KEYSTORE_PASSWORD" "$KEY_PASSWORD" "$KEY_ALIAS" > android/key.properties
+            echo "Signing: production keystore"
+            echo "BUILD_LABEL=signed" >> "$GITHUB_ENV"
+          else
+            echo "::warning::KEYSTORE_BASE64 is missing - building a debug-signed preview APK only."
+            echo "BUILD_LABEL=preview" >> "$GITHUB_ENV"
+          fi
+          if [ -n "$PUBLIC_REPO_TOKEN" ]; then
+            echo "HAS_MIRROR=1" >> "$GITHUB_ENV"
+          else
+            echo "HAS_MIRROR=0" >> "$GITHUB_ENV"
+          fi
+
+      - name: Signing certificate fingerprints
+        if: env.BUILD_LABEL == 'signed'
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+        run: |
+          keytool -list -v -keystore android/app/upload-keystore.jks \
+            -alias "$KEY_ALIAS" -storepass "$KEYSTORE_PASSWORD" \
+            | grep -E "SHA1:|SHA256:|Owner:|Valid from:" || true
+
+      - name: Analyze (non-blocking)
+        run: flutter analyze --no-fatal-infos || true
+
+      - name: Build APK
+        run: flutter build apk --release --split-per-abi
+
+      - name: Rename artifacts
+        run: |
+          mkdir -p dist
+          for abi in arm64-v8a armeabi-v7a x86_64; do
+            src="build/app/outputs/flutter-apk/app-${abi}-release.apk"
+            if [ -f "$src" ]; then
+              cp "$src" "dist/CHIZEN-Supplier-1.0.0-${abi}.apk"
+            fi
+          done
+          ls -la dist
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: chizen-supplier-apk-${{ env.BUILD_LABEL }}
+          path: dist/*.apk
+          retention-days: 30
+
+      - name: Publish GitHub Release (direct download links)
+        if: env.BUILD_LABEL == 'signed'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.0-supplier
+          name: CHIZEN Supplier 1.0.0 — Android APK
+          make_latest: false
+          body: |
+            تطبيق CHIZEN Supplier 1.0.0 — تطبيق الموردين المستقل (هاتف أندرويد) بتوقيع إنتاجي.
+
+            - `CHIZEN-Supplier-1.0.0-arm64-v8a.apk` — لمعظم الهواتف الحديثة
+            - `CHIZEN-Supplier-1.0.0-armeabi-v7a.apk` — للهواتف القديمة
+            - `CHIZEN-Supplier-1.0.0-x86_64.apk` — للمحاكيات
+
+            ملاحظات:
+            - تطبيق مستقل للموردين مرتبط بمشروع Firebase `cheezan-app` ونفس منتجات CHIZEN.
+            - كل مورد يرى منتجاته فقط ويستطيع تعديل السعر والكلفة وحد التنبيه والمخزون: إجمالي، حسب المقاس، حسب اللون، أو مصفوفة مقاس × لون.
+            - معاينة المنتج كما يظهر للعميل (الصور والألوان والمقاسات والأوزان)، وتنبيهات فورية عند انخفاض المخزون عن حد التنبيه.
+            - حسابات الموردين تُنشأ وتُربط من لوحة إدارة الموردين داخل التطبيق (لحساب مدير النظام) عبر خادم آمن بـ Admin SDK دون منح الموردين صلاحيات كتابة مباشرة على Firestore.
+          files: dist/*.apk
+          fail_on_unmatched_files: false
+
+      - name: Mirror APKs to public downloads repo
+        if: env.BUILD_LABEL == 'signed' && env.HAS_MIRROR == '1'
+        uses: softprops/action-gh-release@v2
+        with:
+          repository: hzgmi/chizen-downloads
+          token: ${{ secrets.PUBLIC_REPO_TOKEN }}
+          tag_name: v1.0.0-supplier
+          name: CHIZEN Supplier 1.0.0 — Android APK
+          make_latest: false
+          body: |
+            تطبيق CHIZEN Supplier 1.0.0 — تطبيق الموردين المستقل (هاتف أندرويد) بتوقيع إنتاجي.
+
+            - `CHIZEN-Supplier-1.0.0-arm64-v8a.apk` — لمعظم الهواتف الحديثة
+            - `CHIZEN-Supplier-1.0.0-armeabi-v7a.apk` — للهواتف القديمة
+            - `CHIZEN-Supplier-1.0.0-x86_64.apk` — للمحاكيات
+
+            ملاحظات:
+            - تطبيق مستقل للموردين مرتبط بمشروع Firebase `cheezan-app` ونفس منتجات CHIZEN.
+            - كل مورد يرى منتجاته فقط ويستطيع تعديل السعر والكلفة وحد التنبيه والمخزون: إجمالي، حسب المقاس، حسب اللون، أو مصفوفة مقاس × لون.
+            - معاينة المنتج كما يظهر للعميل (الصور والألوان والمقاسات والأوزان)، وتنبيهات فورية عند انخفاض المخزون عن حد التنبيه.
+            - حسابات الموردين تُنشأ وتُربط من لوحة إدارة الموردين داخل التطبيق (لحساب مدير النظام) عبر خادم آمن بـ Admin SDK دون منح الموردين صلاحيات كتابة مباشرة على Firestore.
+          files: dist/*.apk
+          fail_on_unmatched_files: false
+
+      - name: Upload build log on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-logs
+          path: |
+            build/app/outputs/logs/
+            android/.gradle/
+          retention-days: 5
+          if-no-files-found: ignore
