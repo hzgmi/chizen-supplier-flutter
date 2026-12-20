@@ -162,10 +162,20 @@ class SupplierController extends ChangeNotifier {
             .map((e) => Map<String, dynamic>.from(e))
             .toList(growable: false)
         : <Map<String, dynamic>>[];
+    final rawRates = res['rates'];
+    var gotRates = false;
+    if (rawRates is Map) {
+      final sar = asDouble(rawRates['sar']);
+      final usd = asDouble(rawRates['usd']);
+      if (sar > 0 && usd > 0) {
+        rates = ExchangeRates(sar: sar, usd: usd);
+        gotRates = true;
+      }
+    }
     if (linked) {
       accessRequested = false;
       _startNotifications();
-      _fetchRates();
+      if (!gotRates) _fetchRates();
       refreshProducts().then((err) {
         if (err != null && status != SupplierStatus.ready) {
           status = SupplierStatus.error;
