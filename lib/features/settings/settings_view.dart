@@ -84,9 +84,11 @@ class SettingsView extends StatelessWidget {
                   _InfoRow(label: '1 ريال سعودي', value: '${formatInt(c.rates.sar)} ر.ي'),
                   _InfoRow(label: '1 دولار أمريكي', value: '${formatInt(c.rates.usd)} ر.ي'),
                   const SizedBox(height: 6),
-                  const Text(
-                    'تُقرأ أسعار الصرف من إعدادات CHIZEN ويُستخدمت في تحويل السعر والكلفة إلى الريال اليمني والريال السعودي والدولار.',
-                    style: TextStyle(
+                  Text(
+                    c.canEditPricing
+                        ? 'تُقرأ أسعار الصرف من إعدادات CHIZEN ويُستخدمت في تحويل السعر والكلفة إلى الريال اليمني والريال السعودي والدولار.'
+                        : 'تُقرأ أسعار الصرف من إعدادات CHIZEN وتُستخدم في عرض أسعار المنتجات بالعملات المختلفة.',
+                    style: const TextStyle(
                       fontFamily: 'Tajawal',
                       fontSize: 11,
                       fontWeight: FontWeight.w700,
@@ -130,9 +132,11 @@ class SettingsView extends StatelessWidget {
               const _InfoRow(label: 'الإصدار', value: kBuildTag),
               const _InfoRow(label: 'قاعدة البيانات', value: 'cheezan-app (Firestore)'),
               const SizedBox(height: 6),
-              const Text(
-                'تطبيق مستقل للموردين يتيح تعديل الأسعار والكلفة والمخزون حسب المقاس واللون ومعاينة المنتج كما يظهر للعميل، مع تنبيهات فورية عند انخفاض المخزون عن حد التنبيه.',
-                style: TextStyle(
+              Text(
+                c.canEditPricing
+                    ? 'تطبيق مستقل للموردين يتيح تعديل الأسعار والكلفة والمخزون حسب المقاس واللون ومعاينة المنتج كما يظهر للعميل، مع تنبيهات فورية عند انخفاض المخزون عن حد التنبيه.'
+                    : 'تطبيق مستقل للموردين لمتابعة المخزون وتعديل الكميات وحد التنبيه حسب المقاس واللون ومعاينة المنتج كما يظهر للعميل، مع تنبيهات فورية عند انخفاض المخزون عن حد التنبيه.',
+                style: const TextStyle(
                   fontFamily: 'Tajawal',
                   fontSize: 11.5,
                   fontWeight: FontWeight.w700,

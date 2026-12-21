@@ -317,31 +317,41 @@ class _ProductEditorScreenState extends State<ProductEditorScreen> {
     FocusScope.of(context).unfocus();
     setState(() => _error = null);
 
-    final price = _parseNum(_price.text);
-    if (price == null || price < 0) {
-      setState(() => _error = 'أدخل سعراً صحيحاً غير سالب.');
-      return;
-    }
+    final c = SupplierScope.read(context);
+    final canEditPricing = c.canEditPricing;
+    final patch = <String, dynamic>{};
 
-    double? oldPrice;
-    final oldRaw = _oldPrice.text.trim();
-    if (oldRaw.isNotEmpty) {
-      oldPrice = _parseNum(oldRaw);
-      if (oldPrice == null || oldPrice < 0) {
-        setState(() => _error = 'السعر قبل الخصم غير صالح.');
+    if (canEditPricing) {
+      final price = _parseNum(_price.text);
+      if (price == null || price < 0) {
+        setState(() => _error = 'أدخل سعراً صحيحاً غير سالب.');
         return;
       }
-      if (oldPrice <= 0) oldPrice = null;
-    }
 
-    double? cost;
-    final costRaw = _cost.text.trim();
-    if (costRaw.isNotEmpty) {
-      cost = _parseNum(costRaw);
-      if (cost == null || cost < 0) {
-        setState(() => _error = 'الكلفة غير صالحة.');
-        return;
+      double? oldPrice;
+      final oldRaw = _oldPrice.text.trim();
+      if (oldRaw.isNotEmpty) {
+        oldPrice = _parseNum(oldRaw);
+        if (oldPrice == null || oldPrice < 0) {
+          setState(() => _error = 'السعر قبل الخصم غير صالح.');
+          return;
+        }
+        if (oldPrice <= 0) oldPrice = null;
       }
+
+      double? cost;
+      final costRaw = _cost.text.trim();
+      if (costRaw.isNotEmpty) {
+        cost = _parseNum(costRaw);
+        if (cost == null || cost < 0) {
+          setState(() => _error = 'الكلفة غير صالحة.');
+          return;
+        }
+      }
+
+      patch['price'] = price;
+      patch['oldPrice'] = oldPrice;
+      patch['cost'] = cost;
     }
 
     final threshold = int.tryParse(_threshold.text.trim());
@@ -350,13 +360,8 @@ class _ProductEditorScreenState extends State<ProductEditorScreen> {
       return;
     }
 
-    final patch = <String, dynamic>{
-      'price': price,
-      'oldPrice': oldPrice,
-      'cost': cost,
-      'threshold': threshold,
-      'stockMode': _mode,
-    };
+    patch['threshold'] = threshold;
+    patch['stockMode'] = _mode;
 
     if (_mode == 'total') {
       final total = int.tryParse(_stockTotal.text.trim());
@@ -409,7 +414,6 @@ class _ProductEditorScreenState extends State<ProductEditorScreen> {
     }
 
     setState(() => _saving = true);
-    final c = SupplierScope.read(context);
     final id = asString(_product['id']).trim();
     final err = await c.saveProduct(id, patch);
     if (!mounted) return;
@@ -431,7 +435,12 @@ class _ProductEditorScreenState extends State<ProductEditorScreen> {
       _saving = false;
       if (updated != null) _product = updated;
     });
-    showChzSnack(context, '✅ تم حفظ السعر والكلفة والمخزون بنجاح.');
+    showChzSnack(
+      context,
+      canEditPricing
+          ? '✅ تم حفظ السعر والكلفة والمخزون بنجاح.'
+          : '✅ تم حفظ المخزون وحد التنبيه بنجاح.',
+    );
     if (_lowItemsForPreview().isNotEmpty || _computedTotal <= threshold) {
       showChzSnack(
         context,
@@ -443,14 +452,16 @@ class _ProductEditorScreenState extends State<ProductEditorScreen> {
 
   Map<String, dynamic> _previewData() {
     final data = Map<String, dynamic>.from(_product);
-    final price = _parseNum(_price.text) ?? asDouble(_product['price']);
-    final cost = _parseNum(_cost.text);
-    data['price'] = price;
-    data['cost'] = cost;
+    if (SupplierScope.read(context).canEditPricing) {
+      final price = _parseNum(_price.text) ?? asDouble(_product['price']);
+      final cost = _parseNum(_cost.text);
+      data['price'] = price;
+      data['cost'] = cost;
+      final oldP = _parseNum(_oldPrice.text);
+      if (oldP != null && oldP > 0) data['oldPrice'] = oldP;
+    }
     data['threshold'] = _thresholdValue;
     data['stock'] = _computedTotal;
-    final oldP = _parseNum(_oldPrice.text);
-    if (oldP != null && oldP > 0) data['oldPrice'] = oldP;
     if (_mode == 'sizes') {
       data['sizeStock'] = {
         for (final s in _sizes) s: _qty(_sizeCtrls[s]!),
@@ -497,8 +508,11 @@ class _ProductEditorScreenState extends State<ProductEditorScreen> {
     final threshold = _thresholdValue;
     final lowItems = _lowItemsForPreview();
     final isLow = _mode == 'total' ? total <= threshold : lowItems.isNotEmpty;
-    final priceVal = _parseNum(_price.text) ?? 0;
-    final costVal = _parseNum(_cost.text);
+    final canEditPricing = c.canEditPricing;
+    final priceVal = canEditPricing
+        ? (_parseNum(_price.text) ?? 0)
+        : asDouble(_product['price']);
+    final costVal = canEditPricing ? _parseNum(_cost.text) : null;
     final rate = _rate;
     final priceYer = priceVal * rate;
     final costYer = costVal == null ? null : costVal * rate;
@@ -549,8 +563,13 @@ class _ProductEditorScreenState extends State<ProductEditorScreen> {
                   if (_error != null) InlineError(text: _error!),
                   _headerCard(name, brand, img),
                   const SizedBox(height: 12),
-                  _priceCard(currency: _currency, rate: rate, priceYer: priceYer, costYer: costYer, marginYer: marginYer),
-                  const SizedBox(height: 12),
+                  if (canEditPricing) ...[
+                    _priceCard(currency: _currency, rate: rate, priceYer: priceYer, costYer: costYer, marginYer: marginYer),
+                    const SizedBox(height: 12),
+                  ] else ...[
+                    const _PricingRestrictedCard(),
+                    const SizedBox(height: 12),
+                  ],
                   _stockCard(
                     total: total,
                     threshold: threshold,
@@ -570,10 +589,12 @@ class _ProductEditorScreenState extends State<ProductEditorScreen> {
                     onPressed: _saving ? null : _save,
                   ),
                   const SizedBox(height: 8),
-                  const Text(
-                    'تُحفظ التعديلات عبر خادم CHIZEN الآمن، ويتم تحديث السعر بالعملات ومؤشرات المخزون تلقائياً.',
+                  Text(
+                    canEditPricing
+                        ? 'تُحفظ التعديلات عبر خادم CHIZEN الآمن، ويتم تحديث السعر بالعملات ومؤشرات المخزون تلقائياً.'
+                        : 'تُحفظ تعديلات المخزون وحد التنبيه عبر خادم CHIZEN الآمن، وتُحدَّث مؤشرات المخزون تلقائياً.',
                     textAlign: TextAlign.center,
-                    style: TextStyle(
+                    style: const TextStyle(
                       fontFamily: 'Tajawal',
                       fontSize: 11,
                       color: ChzColors.violet,
@@ -1176,6 +1197,44 @@ class _ProductEditorScreenState extends State<ProductEditorScreen> {
         color: col ?? const Color(0x33FFFFFF),
         shape: BoxShape.circle,
         border: Border.all(color: ChzColors.border),
+      ),
+    );
+  }
+}
+
+/// بطاقة توضيحية لبقية الموردين: السعر والكلفة غير قابلين للتعديل من حسابهم.
+class _PricingRestrictedCard extends StatelessWidget {
+  const _PricingRestrictedCard();
+
+  @override
+  Widget build(BuildContext context) {
+    return const ChzCard(
+      padding: EdgeInsets.all(16),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(Icons.lock_outline_rounded, color: ChzColors.violet, size: 20),
+          SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                SectionTitle('🔒 الأسعار والكلفة'),
+                SizedBox(height: 6),
+                Text(
+                  'تعديل سعر البيع والسعر قبل الخصم والكلفة متاح فقط لحساب «توريد شيزن». يمكنك من هنا تعديل المخزون وحد التنبيه حسب المقاس واللون.',
+                  style: TextStyle(
+                    fontFamily: 'Tajawal',
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w700,
+                    color: ChzColors.violetSoft,
+                    height: 1.6,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }

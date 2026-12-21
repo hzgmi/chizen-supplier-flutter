@@ -63,6 +63,40 @@ class SupplierController extends ChangeNotifier {
 
   String get supplierId => (supplier?['id'] ?? '').toString().trim();
 
+  /// هوية مورد «توريد شيزن» — الحساب الوحيد المسموح له بتعديل السعر والكلفة.
+  static const String chizenSupplierId = 'sup_1797707685937';
+  static const String chizenSupplierPhone = '780692117';
+
+  bool get isChizenSupplier {
+    final s = supplier;
+    if (s == null) return false;
+    final name = (s['name'] ?? '').toString().trim().toLowerCase();
+    if (name.contains('شيزن') || name.contains('chizen')) return true;
+    if (supplierId == chizenSupplierId) return true;
+    var phone = (s['phone'] ?? '').toString().replaceAll(RegExp(r'\D'), '');
+    if (phone.startsWith('00967')) phone = phone.substring(5);
+    if (phone.startsWith('967') && phone.length > 9) phone = phone.substring(3);
+    if (phone.startsWith('0') && phone.length > 9) phone = phone.substring(1);
+    return phone == chizenSupplierPhone;
+  }
+
+  /// تعديل سعر البيع/السعر قبل الخصم/الكلفة متاح فقط لـ«توريد شيزن».
+  bool get canEditPricing => linked && isChizenSupplier;
+
+  /// مفاتيح الأسعار والكلفة المحظورة على بقية الموردين.
+  static const List<String> restrictedPricingKeys = <String>[
+    'price',
+    'oldPrice',
+    'cost',
+    'costPrice',
+    'priceYER',
+    'priceSAR',
+    'priceUSD',
+    'oldPriceYER',
+    'basePrice',
+    'purchasePrice',
+  ];
+
   /// الهوية المعروضة للحساب: رقم الجوال إن وُجد، وإلا البريد الحقيقي (نخفي البريد الداخلي).
   String get loginIdentityLabel {
     if (phone.isNotEmpty) return phone;
@@ -351,9 +385,18 @@ class SupplierController extends ChangeNotifier {
 
   Future<String?> saveProduct(String productId, Map<String, dynamic> patch) async {
     try {
+      final safePatch = Map<String, dynamic>.from(patch);
+      if (!canEditPricing) {
+        for (final key in restrictedPricingKeys) {
+          safePatch.remove(key);
+        }
+      }
+      if (safePatch.isEmpty) {
+        return 'لا توجد تعديلات مسموح بها لهذا الحساب.';
+      }
       final res = await api.call('update_product', <String, dynamic>{
         'productId': productId,
-        'patch': patch,
+        'patch': safePatch,
       });
       final p = res['product'];
       if (p is Map) {

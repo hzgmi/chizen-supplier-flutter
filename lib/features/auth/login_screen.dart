@@ -120,7 +120,7 @@ class _LoginScreenState extends State<LoginScreen> {
                     ),
                     const SizedBox(height: 6),
                     const Text(
-                      'تطبيق الموردين — الأسعار، الكلفة، والمخزون',
+                      'تطبيق الموردين — إدارة المنتجات والمخزون والتنبيهات',
                       textAlign: TextAlign.center,
                       style: TextStyle(
                         fontFamily: 'Tajawal',

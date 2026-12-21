@@ -94,7 +94,9 @@ class _ProductsViewState extends State<ProductsView> {
                     ),
                     const SizedBox(height: 3),
                     Text(
-                      '${all.length} منتج — يمكنك تعديل السعر والكلفة والمخزون حسب المقاس واللون.',
+                      c.canEditPricing
+                          ? '${all.length} منتج — يمكنك تعديل السعر والكلفة والمخزون حسب المقاس واللون.'
+                          : '${all.length} منتج — يمكنك تعديل المخزون وحد التنبيه حسب المقاس واللون.',
                       style: const TextStyle(
                         fontFamily: 'Tajawal',
                         fontSize: 12,
@@ -270,6 +272,7 @@ class _ProductCard extends StatelessWidget {
     }.where((e) => e.trim().isNotEmpty).toList();
     final images = normalizeProductImages(product);
     final img = images.isEmpty ? '' : images.first;
+    final canEditPricing = c.canEditPricing;
     final margin = priceYer - costYer;
     final active = product['active'] != false;
 
@@ -369,16 +372,18 @@ class _ProductCard extends StatelessWidget {
             child: Column(
               children: [
                 _row('السعر', '${formatInt(price)} $currency  ≈ ${formatInt(priceYer)} ر.ي'),
-                const SizedBox(height: 5),
-                _row(
-                  'الكلفة',
-                  cost <= 0
-                      ? 'غير محددة'
-                      : '${formatInt(cost)} $currency  ≈ ${formatInt(costYer)} ر.ي',
-                ),
-                if (margin > 0 && priceYer > 0) ...[
+                if (canEditPricing) ...[
                   const SizedBox(height: 5),
-                  _row('هامش الربح', '${formatInt(margin)} ر.ي'),
+                  _row(
+                    'الكلفة',
+                    cost <= 0
+                        ? 'غير محددة'
+                        : '${formatInt(cost)} $currency  ≈ ${formatInt(costYer)} ر.ي',
+                  ),
+                  if (margin > 0 && priceYer > 0) ...[
+                    const SizedBox(height: 5),
+                    _row('هامش الربح', '${formatInt(margin)} ر.ي'),
+                  ],
                 ],
               ],
             ),

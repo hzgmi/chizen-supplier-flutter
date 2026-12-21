@@ -56,9 +56,11 @@ class HomeView extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(height: 3),
-                  const Text(
-                    'تحكم كامل بأسعار وكلفة المنتجات ومخزونها حسب المقاس واللون.',
-                    style: TextStyle(
+                  Text(
+                    c.canEditPricing
+                        ? 'تحكم كامل بأسعار وكلفة المنتجات ومخزونها حسب المقاس واللون.'
+                        : 'متابعة مخزون منتجاتك وتعديل الكميات وحد التنبيه حسب المقاس واللون.',
+                    style: const TextStyle(
                       fontFamily: 'Tajawal',
                       fontSize: 12,
                       color: ChzColors.violetSoft,
@@ -108,14 +110,15 @@ class HomeView extends StatelessWidget {
                 accent2: ChzColors.red,
                 valueColor: low.isEmpty ? ChzColors.greenLight : ChzColors.amberLight,
               ),
-              KpiCard(
-                icon: '💰',
-                value: '${formatInt(c.inventoryValueYer)} ر.ي',
-                label: 'قيمة المخزون بالكلفة',
-                trend: 'تقديري حسب الكلفة الحالية',
-                accent: ChzColors.green,
-                accent2: ChzColors.cyan,
-              ),
+              if (c.canEditPricing)
+                KpiCard(
+                  icon: '💰',
+                  value: '${formatInt(c.inventoryValueYer)} ر.ي',
+                  label: 'قيمة المخزون بالكلفة',
+                  trend: 'تقديري حسب الكلفة الحالية',
+                  accent: ChzColors.green,
+                  accent2: ChzColors.cyan,
+                ),
               KpiCard(
                 icon: '🔔',
                 value: formatInt(c.unreadNotifications),
