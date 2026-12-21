@@ -40,8 +40,19 @@ class _ProductEditorScreenState extends State<ProductEditorScreen> {
       <String, TextEditingController>{};
 
   String _mode = 'total';
+  bool _codEnabled = true;
   bool _saving = false;
   String? _error;
+
+  static bool _boolOf(dynamic v, {bool fallback = true}) {
+    if (v == null) return fallback;
+    if (v is bool) return v;
+    if (v is num) return v != 0;
+    final s = v.toString().trim().toLowerCase();
+    if (s == 'true' || s == '1' || s == 'yes') return true;
+    if (s == 'false' || s == '0' || s == 'no') return false;
+    return fallback;
+  }
 
   @override
   void initState() {
@@ -49,6 +60,7 @@ class _ProductEditorScreenState extends State<ProductEditorScreen> {
     _product = Map<String, dynamic>.from(widget.product);
     _currency = SupplierController.productCurrencyOf(_product);
     final d = _product;
+    _codEnabled = _boolOf(d['codEnabled']);
 
     _price = TextEditingController(text: _numText(d['price']));
     _oldPrice = TextEditingController(text: _numText(d['oldPrice']));
@@ -362,6 +374,7 @@ class _ProductEditorScreenState extends State<ProductEditorScreen> {
 
     patch['threshold'] = threshold;
     patch['stockMode'] = _mode;
+    patch['codEnabled'] = _codEnabled;
 
     if (_mode == 'total') {
       final total = int.tryParse(_stockTotal.text.trim());
@@ -578,6 +591,8 @@ class _ProductEditorScreenState extends State<ProductEditorScreen> {
                     canSizes: canSizes,
                     canColors: canColors,
                   ),
+                  const SizedBox(height: 12),
+                  _codCard(),
                   const SizedBox(height: 16),
                   GradientButton(
                     label: _saving ? 'جارٍ حفظ التعديلات...' : 'حفظ التعديلات',
@@ -992,6 +1007,44 @@ class _ProductEditorScreenState extends State<ProductEditorScreen> {
                 ],
               ],
             ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _codCard() {
+    return ChzCard(
+      padding: const EdgeInsets.all(16),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          const Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                SectionTitle('💵 الدفع عند الاستلام'),
+                SizedBox(height: 6),
+                Text(
+                  'عند التعطيل يظهر للعميل: هذا المنتج لا يتوفر له دفع عند الاستلام.',
+                  style: TextStyle(
+                    fontFamily: 'Tajawal',
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w700,
+                    color: ChzColors.violet,
+                    height: 1.6,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 10),
+          Switch(
+            value: _codEnabled,
+            activeColor: ChzColors.violet,
+            onChanged: _saving
+                ? null
+                : (v) => setState(() => _codEnabled = v),
           ),
         ],
       ),
