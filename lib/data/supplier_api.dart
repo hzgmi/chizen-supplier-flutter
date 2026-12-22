@@ -1,7 +1,9 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:http/http.dart' as http;
 
 import 'login_identity.dart';
 
@@ -35,6 +37,17 @@ class SupplierApi {
   User? get currentUser => _auth.currentUser;
 
   static const Duration _timeout = Duration(seconds: 25);
+  static const Duration _tokenTimeout = Duration(seconds: 12);
+  static const Duration _nativeWriteTimeout = Duration(seconds: 5);
+
+  /// مشروع Firebase وقاعدة Firestore (نفس مشروع تطبيق CHIZEN).
+  static const String _projectId = 'cheezan-app';
+  static const String _restDocumentsBase =
+      'https://firestore.googleapis.com/v1/projects/$_projectId/databases/(default)/documents';
+
+  /// إذا فشلت الكتابة عبر Firestore SDK الأصلي (تعليق/انقطاع) ننتقل تلقائياً
+  /// إلى REST المباشر عبر HTTPS، ونبقى عليه لبقية الجلسة.
+  bool _preferRest = false;
 
   /// تنفيذ عملية على الخادم وإرجاع نتيجة JSON.
   Future<Map<String, dynamic>> call(
@@ -51,7 +64,12 @@ class SupplierApi {
 
     final String token;
     try {
-      token = (await user.getIdToken()) ?? '';
+      token = (await user.getIdToken().timeout(_tokenTimeout)) ?? '';
+    } on TimeoutException {
+      throw SupplierApiException(
+        'timeout',
+        'تأخر تجهيز جلسة الدخول. تحقق من الاتصال ثم أعد المحاولة.',
+      );
     } catch (_) {
       throw SupplierApiException(
         'unauthenticated',
@@ -65,28 +83,73 @@ class SupplierApi {
       );
     }
 
+    if (_preferRest) {
+      return _callViaRest(op, payload, token, user.uid);
+    }
+    try {
+      return await _callViaFirestoreSdk(op, payload, token, user.uid);
+    } on _NativeTransportException {
+      // Firestore SDK لم يؤكد الكتابة (شبكة/تعليق) — نكمل عبر REST مباشرة.
+      _preferRest = true;
+      return _callViaRest(op, payload, token, user.uid);
+    }
+  }
+
+  Map<String, dynamic> _rpcDocFields(
+    String op,
+    Map<String, dynamic> payload,
+    String token,
+    String uid,
+    String client,
+    DateTime now,
+  ) {
+    final ts = now.toUtc().toIso8601String();
+    return <String, dynamic>{
+      'type': <String, dynamic>{'stringValue': 'supplier_rpc'},
+      'userId': <String, dynamic>{'stringValue': uid},
+      'op': <String, dynamic>{'stringValue': op},
+      'payload': _encodeValue(payload),
+      'idToken': <String, dynamic>{'stringValue': token},
+      'status': <String, dynamic>{'stringValue': 'pending'},
+      'ok': <String, dynamic>{'nullValue': null},
+      'result': <String, dynamic>{'nullValue': null},
+      'error': <String, dynamic>{'nullValue': null},
+      'read': <String, dynamic>{'booleanValue': false},
+      'client': <String, dynamic>{'stringValue': client},
+      'createdAt': <String, dynamic>{'timestampValue': ts},
+      'updatedAt': <String, dynamic>{'timestampValue': ts},
+    };
+  }
+
+  Future<Map<String, dynamic>> _callViaFirestoreSdk(
+    String op,
+    Map<String, dynamic> payload,
+    String token,
+    String uid,
+  ) async {
     final ref = _db.collection('notifications').doc();
     try {
-      await ref.set(<String, dynamic>{
-        'type': 'supplier_rpc',
-        'userId': user.uid,
-        'op': op,
-        'payload': payload,
-        'idToken': token,
-        'status': 'pending',
-        'ok': null,
-        'result': null,
-        'error': null,
-        'read': false,
-        'client': 'supplier-flutter',
-        'createdAt': FieldValue.serverTimestamp(),
-        'updatedAt': FieldValue.serverTimestamp(),
-      });
-    } catch (e) {
-      throw SupplierApiException(
-        'network',
-        'تعذر إرسال الطلب إلى الخادم. تحقق من الاتصال بالإنترنت وحاول مجدداً.',
-      );
+      await ref
+          .set(<String, dynamic>{
+            'type': 'supplier_rpc',
+            'userId': uid,
+            'op': op,
+            'payload': payload,
+            'idToken': token,
+            'status': 'pending',
+            'ok': null,
+            'result': null,
+            'error': null,
+            'read': false,
+            'client': 'supplier-flutter',
+            'createdAt': FieldValue.serverTimestamp(),
+            'updatedAt': FieldValue.serverTimestamp(),
+          })
+          .timeout(_nativeWriteTimeout);
+    } on TimeoutException {
+      throw const _NativeTransportException();
+    } catch (_) {
+      throw const _NativeTransportException();
     }
 
     final completer = Completer<Map<String, dynamic>>();
@@ -138,6 +201,7 @@ class SupplierApi {
     );
 
     timer = Timer(_timeout, () {
+      _preferRest = true;
       finishError(SupplierApiException(
         'timeout',
         'لم يستجب خادم الموردين خلال الوقت المتوقع. تأكد من تشغيل الخدمة ثم أعد المحاولة.',
@@ -150,6 +214,194 @@ class SupplierApi {
       timer.cancel();
       await sub.cancel();
     }
+  }
+
+  /// مسار REST مباشر لنفس آلية RPC (نفس مجموعة notifications ونفس قواعد Firestore).
+  Future<Map<String, dynamic>> _callViaRest(
+    String op,
+    Map<String, dynamic> payload,
+    String token,
+    String uid,
+  ) async {
+    final client = http.Client();
+    try {
+      final body = jsonEncode(<String, dynamic>{
+        'fields': _rpcDocFields(
+          op,
+          payload,
+          token,
+          uid,
+          'supplier-flutter-rest',
+          DateTime.now(),
+        ),
+      });
+      http.Response createRes;
+      try {
+        createRes = await client
+            .post(
+              Uri.parse('$_restDocumentsBase/notifications'),
+              headers: <String, String>{
+                'Authorization': 'Bearer $token',
+                'Content-Type': 'application/json',
+              },
+              body: body,
+            )
+            .timeout(const Duration(seconds: 12));
+      } catch (_) {
+        throw SupplierApiException(
+          'network',
+          'تعذر إرسال الطلب إلى الخادم. تحقق من الاتصال بالإنترنت وحاول مجدداً.',
+        );
+      }
+      if (createRes.statusCode != 200) {
+        if (createRes.statusCode == 401 || createRes.statusCode == 403) {
+          throw SupplierApiException(
+            'permission-denied',
+            'انتهت صلاحية جلسة الدخول. أعد تسجيل الدخول وحاول مجدداً.',
+          );
+        }
+        throw SupplierApiException(
+          'network',
+          'تعذر إرسال الطلب إلى الخادم. تحقق من الاتصال بالإنترنت وحاول مجدداً.',
+        );
+      }
+      String docName = '';
+      try {
+        final created = jsonDecode(createRes.body);
+        if (created is Map && created['name'] is String) {
+          docName = (created['name'] as String).trim();
+        }
+      } catch (_) {
+        docName = '';
+      }
+      if (docName.isEmpty) {
+        throw SupplierApiException(
+          'network',
+          'تعذر قراءة رد الخادم. حاول مجدداً.',
+        );
+      }
+
+      final deadline = DateTime.now().add(_timeout);
+      while (DateTime.now().isBefore(deadline)) {
+        await Future<void>.delayed(const Duration(milliseconds: 900));
+        if (DateTime.now().isAfter(deadline)) break;
+        http.Response getRes;
+        try {
+          getRes = await client.get(
+            Uri.parse('https://firestore.googleapis.com/v1/$docName'),
+            headers: <String, String>{'Authorization': 'Bearer $token'},
+          ).timeout(const Duration(seconds: 8));
+        } catch (_) {
+          continue;
+        }
+        if (getRes.statusCode == 404) continue;
+        if (getRes.statusCode != 200) continue;
+        dynamic decoded;
+        try {
+          decoded = jsonDecode(getRes.body);
+        } catch (_) {
+          continue;
+        }
+        if (decoded is! Map) continue;
+        final rawFields = decoded['fields'];
+        if (rawFields is! Map) continue;
+        final fields = Map<String, dynamic>.from(rawFields);
+        final status = _decodeValue(fields['status']);
+        if (status == 'done') {
+          final ok = _decodeValue(fields['ok']) == true;
+          if (ok) {
+            final result = _decodeValue(fields['result']);
+            return result is Map
+                ? Map<String, dynamic>.from(result)
+                : <String, dynamic>{};
+          }
+          final err = _decodeValue(fields['error']);
+          var code = 'failed';
+          var message = 'تعذر تنفيذ العملية.';
+          if (err is Map) {
+            code = (err['code'] ?? 'failed').toString();
+            message = (err['message'] ?? message).toString();
+          }
+          throw SupplierApiException(code, message);
+        }
+        if (status == 'expired') {
+          throw SupplierApiException(
+            'timeout',
+            'انتهت مهلة الطلب قبل المعالجة. حاول مرة أخرى.',
+          );
+        }
+      }
+      throw SupplierApiException(
+        'timeout',
+        'لم يستجب خادم الموردين خلال الوقت المتوقع. تأكد من تشغيل الخدمة ثم أعد المحاولة.',
+      );
+    } finally {
+      client.close();
+    }
+  }
+
+  static Map<String, dynamic> _encodeValue(dynamic value) {
+    if (value == null) return <String, dynamic>{'nullValue': null};
+    if (value is bool) return <String, dynamic>{'booleanValue': value};
+    if (value is int) return <String, dynamic>{'integerValue': value.toString()};
+    if (value is double) {
+      if (value.isNaN || value.isInfinite) {
+        return <String, dynamic>{'nullValue': null};
+      }
+      return <String, dynamic>{'doubleValue': value};
+    }
+    if (value is String) return <String, dynamic>{'stringValue': value};
+    if (value is List) {
+      return <String, dynamic>{
+        'arrayValue': <String, dynamic>{
+          'values': value.map(_encodeValue).toList(growable: false),
+        },
+      };
+    }
+    if (value is Map) {
+      final fields = <String, dynamic>{};
+      value.forEach((k, v) {
+        fields[k.toString()] = _encodeValue(v);
+      });
+      return <String, dynamic>{
+        'mapValue': <String, dynamic>{'fields': fields},
+      };
+    }
+    return <String, dynamic>{'stringValue': value.toString()};
+  }
+
+  static dynamic _decodeValue(dynamic raw) {
+    if (raw is! Map) return raw;
+    if (raw.containsKey('nullValue')) return null;
+    if (raw.containsKey('booleanValue')) return raw['booleanValue'];
+    if (raw.containsKey('integerValue')) {
+      return int.tryParse(raw['integerValue'].toString()) ?? 0;
+    }
+    if (raw.containsKey('doubleValue')) {
+      return double.tryParse(raw['doubleValue'].toString()) ?? 0;
+    }
+    if (raw.containsKey('stringValue')) return raw['stringValue'];
+    if (raw.containsKey('timestampValue')) return raw['timestampValue'];
+    if (raw.containsKey('mapValue')) {
+      final mv = raw['mapValue'];
+      final fields = mv is Map ? mv['fields'] : null;
+      final out = <String, dynamic>{};
+      if (fields is Map) {
+        fields.forEach((k, v) {
+          out[k.toString()] = _decodeValue(v);
+        });
+      }
+      return out;
+    }
+    if (raw.containsKey('arrayValue')) {
+      final av = raw['arrayValue'];
+      final values = av is Map ? av['values'] : null;
+      if (values is List) {
+        return values.map(_decodeValue).toList(growable: false);
+      }
+      return <dynamic>[];
+    }
+    return null;
   }
 
   /// تسجيل الدخول برقم الجوال (يُحوَّل لبريد داخلي) أو بالبريد الإلكتروني.
@@ -165,4 +417,9 @@ class SupplierApi {
   }
 
   Future<void> signOut() => _auth.signOut();
+}
+
+/// فشل نقل عبر Firestore SDK الأصلي (وليس خطأ منطقياً من الخادم) → ننتقل لـ REST.
+class _NativeTransportException implements Exception {
+  const _NativeTransportException();
 }
